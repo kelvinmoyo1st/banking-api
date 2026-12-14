@@ -1,4 +1,4 @@
-# Core Banking API
+#  Banking API
 
 A RESTful banking API built with Spring Boot 4.1 and Java 25, implementing customer registration, account management, and transaction processing with stateless JWT authentication and role-based authorization.
 
