@@ -100,7 +100,7 @@ The live Swagger UI (linked above) is the fastest way to see this working end-to
 2. **Register a customer** — expand `POST /customers`, try it out with a sample body, execute. Defaults to `CUSTOMER` role.
 3. **Log in** — expand `POST /auth/login` with the same credentials, execute, copy the returned token.
 4. **Authorize** — click the **Authorize** button (top of page), paste the token, confirm.
-5. **Create an account** — `POST /accounts` with the customer's ID.
+5. **Create an account** — `POST /accounts` with an account type (it is created for the logged-in customer).
 6. **Deposit funds** — `POST /accounts/deposit` with the account ID and an amount.
 7. **Try the admin-only endpoint while still a `CUSTOMER`** — `GET /accounts/admin/all-accounts` correctly returns `403 Forbidden`.
 8. **Promote to admin** — this requires direct database access (see Known Tradeoffs above); not exposed via the API by design.
@@ -115,11 +115,11 @@ This sequence demonstrates registration, authentication, atomic transactions, an
 | POST | `/customers` | No | Register a new customer (defaults to `CUSTOMER` role) |
 | POST | `/auth/login` | No | Authenticate, receive a JWT |
 | GET | `/customers/me` | Yes (any role) | Get the authenticated customer's own profile |
-| POST | `/accounts` | Yes | Create an account for a customer |
+| POST | `/accounts` | Yes | Create an account for the authenticated customer |
 | GET | `/accounts/admin/all-accounts` | Yes (`ADMIN` only) | List every account in the system |
 | POST | `/accounts/deposit` | Yes | Deposit into an account (atomic) |
 | POST | `/accounts/withdraw` | Yes | Withdraw from an account (atomic, rejects insufficient funds) |
-| GET | `/accounts/{accountId}/transactions` | Yes | Transaction history for an account |
+| GET | `/accounts/{accountId}/transactions` | Yes | Transaction history for an account you own (`ADMIN` can read any) |
 
 All error responses follow a consistent shape:
 ```json
