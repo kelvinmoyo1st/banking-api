@@ -4,10 +4,6 @@ A RESTful banking API built with Spring Boot 4.1 and Java 25, implementing custo
 
 Built as a portfolio project to demonstrate production-grade backend engineering practices: layered architecture, transactional integrity, secure authentication, and defensible design tradeoffs.
 
-**🔗 Live Demo:** https://core-banking-api-0chu.onrender.com/swagger-ui.html
-
-*Hosted on Render's free tier — the app sleeps after ~15 minutes of inactivity. The first request after waking can take up to ~60 seconds. Hit the link once before demoing live.*
-
 ## Business Use Case
 
 Retail banking APIs sit at the center of real financial risk: incorrect balance updates, replayed transactions, or leaked credentials translate directly into monetary loss and regulatory exposure. This project simulates that environment end-to-end rather than a simplified CRUD demo:
@@ -23,11 +19,11 @@ The engineering decisions throughout — BigDecimal for money, transactional bou
 
 - **Language/Runtime:** Java 25 (Microsoft build)
 - **Framework:** Spring Boot 4.1.0 (Web MVC, Data JPA, Security, Validation)
-- **Database:** PostgreSQL 17 (Neon, serverless, in production)
+- **Database:** PostgreSQL
 - **Auth:** JWT (JJWT 0.12.6), BCrypt password hashing
 - **Mapping:** MapStruct 1.6.3
 - **Build:** Maven
-- **Deployment:** Docker, Render
+- **Packaging:** Docker (multi-stage build: JDK build stage, JRE runtime stage)
 
 ## Architecture
 
@@ -79,6 +75,9 @@ A customer's `Role` (`CUSTOMER` / `ADMIN`) is embedded directly in the JWT paylo
 ### Account enumeration prevention on login
 `/auth/login` returns the identical `401` response — same status, same generic message — whether the email doesn't exist or the password is wrong. This prevents an attacker from using response differences to discover which emails are registered customers.
 
+### Object-level authorization (ownership checks)
+Role checks alone are not enough: any logged-in `CUSTOMER` could otherwise pass someone else's account ID and move or read their money. Identity is therefore taken **only from the verified JWT**, never from the request body: `POST /accounts` always creates the account for the caller, and deposit, withdraw and history verify the account belongs to the caller. A non-owner receives `404`, identical to a missing account, so the API never confirms that another customer's account exists. `ADMIN` may read any account's history (read-only support access); money-moving endpoints stay owner-only. Idempotency keys are also scoped per caller, so one customer can never replay another's key and read their cached response. Covered by integration tests (cross-account withdraw, deposit, history, smuggled `customerId`, key leakage).
+
 ## Known Tradeoffs (Documented, Not Fixed)
 
 Being upfront about limitations is part of the engineering discipline here — each of these was a deliberate cost/benefit call, not an oversight.
@@ -87,16 +86,15 @@ Being upfront about limitations is part of the engineering discipline here — e
 |---|---|---|
 | `spring.jpa.hibernate.ddl-auto=update` | Fine for iterating locally and for a first deployment | Flyway or Liquibase migrations |
 | DB credentials via environment variables with local fallback defaults | Appropriate for a single-developer portfolio; never committed as real secrets | Secrets manager (AWS Secrets Manager, Vault) |
-| `JWT_SECRET` via environment variable (Codespaces locally, Render in production) | Never committed to git in either environment; each environment holds its own independent secret | Dedicated secrets manager with rotation |
+| `JWT_SECRET` via environment variable | Never committed to git; supplied per environment | Dedicated secrets manager with rotation |
 | Missing endpoints return `403` instead of `401` | Spring Security only emits `401` when a custom `AuthenticationEntryPoint` is registered; this project never configured one | Register a custom entry point to distinguish "not authenticated" from "authenticated, wrong role" |
 | No admin-promotion endpoint | Roles are promoted via a direct SQL `UPDATE` on the database | A dedicated, itself-`@PreAuthorize`-protected admin endpoint |
-| Free-tier hosting cold starts | Render's free web service sleeps after ~15 minutes idle; first request after waking is slow | A paid always-on instance |
 
 ## Demo Walkthrough
 
-The live Swagger UI (linked above) is the fastest way to see this working end-to-end.
+Run the app locally (see Running Locally below); the Swagger UI at `http://localhost:8080/swagger-ui.html` is the fastest way to see this working end-to-end.
 
-1. **Wake the service** — open the [live demo link](https://core-banking-api-0chu.onrender.com/swagger-ui.html) a minute or two before demoing, since the free tier cold-starts after idling.
+1. **Start the app** — follow Running Locally below, then open the Swagger UI.
 2. **Register a customer** — expand `POST /customers`, try it out with a sample body, execute. Defaults to `CUSTOMER` role.
 3. **Log in** — expand `POST /auth/login` with the same credentials, execute, copy the returned token.
 4. **Authorize** — click the **Authorize** button (top of page), paste the token, confirm.
@@ -131,9 +129,15 @@ All error responses follow a consistent shape:
 }
 ```
 
+## Testing
+
+`./mvnw clean test` runs 21 automated tests: JWT unit tests, Spring Security integration tests (role-based access), idempotency tests, and ownership-isolation tests (cross-user access returns `404`; idempotency keys cannot leak across users).
+
 ## Running Locally
 
 ```bash
+git clone git@github.com:kelvinmoyo1st/banking-api.git
+cd banking-api
 docker start banking-postgres
 ./mvnw spring-boot:run
 ```
@@ -143,11 +147,11 @@ Requires a `JWT_SECRET` environment variable (a 64-byte random value, Base64-enc
 ## Running with Docker
 
 ```bash
-docker build -t core-banking-api .
+docker build -t banking-api .
 docker run -p 8080:8080 \
   -e JWT_SECRET=<your-secret> \
   -e DATABASE_URL=jdbc:postgresql://<host>:5432/<db> \
   -e DATABASE_USERNAME=<user> \
   -e DATABASE_PASSWORD=<password> \
-  core-banking-api
+  banking-api
 ```
