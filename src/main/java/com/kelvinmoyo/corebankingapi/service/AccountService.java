@@ -56,9 +56,9 @@ public class AccountService {
         this.idempotencyKeyRepository = idempotencyKeyRepository;
     }
 
-    public AccountResponse createAccount(AccountCreationRequest request) {
-        Customer customer = customerRepository.findById(request.getCustomerId())
-                .orElseThrow(() -> new CustomerNotFoundException(request.getCustomerId()));
+    public AccountResponse createAccount(AccountCreationRequest request, String callerEmail) {
+        Customer customer = customerRepository.findByEmail(callerEmail)
+                .orElseThrow(() -> new CustomerNotFoundException(callerEmail));
 
         String accountNumber = generateAccountNumber();
 
@@ -75,12 +75,12 @@ public class AccountService {
     }
 
     @Transactional
-    public TransactionResponse deposit(TransactionRequest request, String idempotencyKey) {
-        TransactionResponse cached = checkIdempotency(idempotencyKey);
+    public TransactionResponse deposit(TransactionRequest request, String idempotencyKey, String callerEmail) {
+        String scopedKey = scopeKey(callerEmail, idempotencyKey);
+        TransactionResponse cached = checkIdempotency(scopedKey);
         if (cached != null) return cached;
 
-        Account account = accountRepository.findById(request.getAccountId())
-                .orElseThrow(() -> new AccountNotFoundException(request.getAccountId()));
+        Account account = findOwnedAccount(request.getAccountId(), callerEmail);
 
         BigDecimal newBalance = account.getBalance().add(request.getAmount());
         account.setBalance(newBalance);
@@ -90,16 +90,16 @@ public class AccountService {
         Transaction saved = transactionRepository.save(transaction);
 
         TransactionResponse response = transactionMapper.toResponse(saved);
-        return storeIdempotency(idempotencyKey, response);
+        return storeIdempotency(scopedKey, response);
     }
 
     @Transactional
-    public TransactionResponse withdraw(TransactionRequest request, String idempotencyKey) {
-        TransactionResponse cached = checkIdempotency(idempotencyKey);
+    public TransactionResponse withdraw(TransactionRequest request, String idempotencyKey, String callerEmail) {
+        String scopedKey = scopeKey(callerEmail, idempotencyKey);
+        TransactionResponse cached = checkIdempotency(scopedKey);
         if (cached != null) return cached;
 
-        Account account = accountRepository.findById(request.getAccountId())
-                .orElseThrow(() -> new AccountNotFoundException(request.getAccountId()));
+        Account account = findOwnedAccount(request.getAccountId(), callerEmail);
 
         if (account.getBalance().compareTo(request.getAmount()) < 0) {
             throw new InsufficientFundsException(request.getAccountId(), request.getAmount(), account.getBalance());
@@ -113,7 +113,24 @@ public class AccountService {
         Transaction saved = transactionRepository.save(transaction);
 
         TransactionResponse response = transactionMapper.toResponse(saved);
-        return storeIdempotency(idempotencyKey, response);
+        return storeIdempotency(scopedKey, response);
+    }
+
+    // Ownership check: a non-owner gets the same "not found" as a missing account,
+    // so the API never confirms that someone else's account ID exists.
+    private Account findOwnedAccount(Long accountId, String callerEmail) {
+        Account account = accountRepository.findById(accountId)
+                .orElseThrow(() -> new AccountNotFoundException(accountId));
+        if (!account.getCustomer().getEmail().equals(callerEmail)) {
+            throw new AccountNotFoundException(accountId);
+        }
+        return account;
+    }
+
+    // Idempotency keys are scoped per caller so one customer can never replay
+    // (and read) another customer's cached response.
+    private String scopeKey(String callerEmail, String idempotencyKey) {
+        return idempotencyKey == null ? null : callerEmail + ":" + idempotencyKey;
     }
 
     private TransactionResponse checkIdempotency(String idempotencyKey) {

@@ -12,6 +12,7 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -32,10 +33,11 @@ public class AccountController {
         this.accountService = accountService;
     }
 
-    @Operation(summary = "Create an account", description = "Creates a new account for an existing customer, always starting at a zero balance.")
+    @Operation(summary = "Create an account", description = "Creates a new account for the authenticated customer, always starting at a zero balance.")
     @PostMapping
-    public ResponseEntity<AccountResponse> create(@Valid @RequestBody AccountCreationRequest request) {
-        AccountResponse response = accountService.createAccount(request);
+    public ResponseEntity<AccountResponse> create(@Valid @RequestBody AccountCreationRequest request,
+                                                  Authentication authentication) {
+        AccountResponse response = accountService.createAccount(request, authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
@@ -51,8 +53,9 @@ public class AccountController {
     public ResponseEntity<TransactionResponse> deposit(
             @Valid @RequestBody TransactionRequest request,
             @Parameter(description = "Client-generated key; a repeated key returns the original cached response instead of reprocessing")
-            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
-        TransactionResponse response = accountService.deposit(request, idempotencyKey);
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            Authentication authentication) {
+        TransactionResponse response = accountService.deposit(request, idempotencyKey, authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
@@ -61,8 +64,9 @@ public class AccountController {
     public ResponseEntity<TransactionResponse> withdraw(
             @Valid @RequestBody TransactionRequest request,
             @Parameter(description = "Client-generated key; a repeated key returns the original cached response instead of reprocessing")
-            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
-        TransactionResponse response = accountService.withdraw(request, idempotencyKey);
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            Authentication authentication) {
+        TransactionResponse response = accountService.withdraw(request, idempotencyKey, authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 }
