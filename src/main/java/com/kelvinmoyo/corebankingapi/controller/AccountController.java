@@ -4,6 +4,7 @@ import com.kelvinmoyo.corebankingapi.dto.AccountCreationRequest;
 import com.kelvinmoyo.corebankingapi.dto.AccountResponse;
 import com.kelvinmoyo.corebankingapi.dto.TransactionRequest;
 import com.kelvinmoyo.corebankingapi.dto.TransactionResponse;
+import com.kelvinmoyo.corebankingapi.dto.TransferRequest;
 import com.kelvinmoyo.corebankingapi.service.AccountService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -67,6 +68,17 @@ public class AccountController {
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             Authentication authentication) {
         TransactionResponse response = accountService.withdraw(request, idempotencyKey, authentication.getName());
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    @Operation(summary = "Transfer funds", description = "Moves funds from one of the caller's accounts to another account in a single atomic database transaction. Returns the debit-side transaction. Pass an Idempotency-Key header to safely retry.")
+    @PostMapping("/transfer")
+    public ResponseEntity<TransactionResponse> transfer(
+            @Valid @RequestBody TransferRequest request,
+            @Parameter(description = "Client-generated key; a repeated key returns the original cached response instead of reprocessing")
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            Authentication authentication) {
+        TransactionResponse response = accountService.transfer(request, idempotencyKey, authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 }

@@ -9,6 +9,7 @@ import com.kelvinmoyo.corebankingapi.dto.AccountResponse;
 import com.kelvinmoyo.corebankingapi.dto.TransactionMapper;
 import com.kelvinmoyo.corebankingapi.dto.TransactionRequest;
 import com.kelvinmoyo.corebankingapi.dto.TransactionResponse;
+import com.kelvinmoyo.corebankingapi.dto.TransferRequest;
 import com.kelvinmoyo.corebankingapi.entity.Account;
 import com.kelvinmoyo.corebankingapi.entity.Customer;
 import com.kelvinmoyo.corebankingapi.entity.IdempotencyKey;
@@ -17,6 +18,7 @@ import com.kelvinmoyo.corebankingapi.entity.TransactionType;
 import com.kelvinmoyo.corebankingapi.exception.AccountNotFoundException;
 import com.kelvinmoyo.corebankingapi.exception.CustomerNotFoundException;
 import com.kelvinmoyo.corebankingapi.exception.InsufficientFundsException;
+import com.kelvinmoyo.corebankingapi.exception.InvalidTransferException;
 import com.kelvinmoyo.corebankingapi.repository.AccountRepository;
 import com.kelvinmoyo.corebankingapi.repository.CustomerRepository;
 import com.kelvinmoyo.corebankingapi.repository.IdempotencyKeyRepository;
@@ -114,6 +116,42 @@ public class AccountService {
 
         TransactionResponse response = transactionMapper.toResponse(saved);
         return storeIdempotency(scopedKey, response);
+    }
+
+    // D1: deliberately NO locking. Read-modify-write on both balances is a lost-update
+    // race under concurrency. D2 proves it with a failing test; D3 fixes it.
+    @Transactional
+    public TransactionResponse transfer(TransferRequest request, String idempotencyKey, String callerEmail) {
+        String scopedKey = scopeKey(callerEmail, idempotencyKey);
+        TransactionResponse cached = checkIdempotency(scopedKey);
+        if (cached != null) return cached;
+
+        if (request.getFromAccountId().equals(request.getToAccountId())) {
+            throw new InvalidTransferException("Cannot transfer to the same account");
+        }
+
+        Account from = findOwnedAccount(request.getFromAccountId(), callerEmail);
+        Account to = accountRepository.findById(request.getToAccountId())
+                .orElseThrow(() -> new AccountNotFoundException(request.getToAccountId()));
+
+        BigDecimal amount = request.getAmount();
+        if (from.getBalance().compareTo(amount) < 0) {
+            throw new InsufficientFundsException(from.getId(), amount, from.getBalance());
+        }
+
+        BigDecimal fromNewBalance = from.getBalance().subtract(amount);
+        BigDecimal toNewBalance = to.getBalance().add(amount);
+        from.setBalance(fromNewBalance);
+        to.setBalance(toNewBalance);
+        accountRepository.save(from);
+        accountRepository.save(to);
+
+        Transaction debit = transactionRepository.save(
+                new Transaction(from, TransactionType.TRANSFER_OUT, amount, fromNewBalance));
+        transactionRepository.save(
+                new Transaction(to, TransactionType.TRANSFER_IN, amount, toNewBalance));
+
+        return storeIdempotency(scopedKey, transactionMapper.toResponse(debit));
     }
 
     // Ownership check: a non-owner gets the same "not found" as a missing account,
