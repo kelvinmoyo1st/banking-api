@@ -21,6 +21,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -33,6 +34,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -69,8 +71,8 @@ class TransferServiceTest {
         from = account(1L, owner, "100.00");
         to = account(2L, other, "50.00");
 
-        when(accountRepository.findById(1L)).thenReturn(Optional.of(from));
-        when(accountRepository.findById(2L)).thenReturn(Optional.of(to));
+        when(accountRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(from));
+        when(accountRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(to));
         when(accountRepository.save(any(Account.class))).thenAnswer(i -> i.getArgument(0));
         when(transactionRepository.save(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
         when(transactionMapper.toResponse(any(Transaction.class))).thenReturn(new TransactionResponse());
@@ -134,12 +136,21 @@ class TransferServiceTest {
 
     @Test
     void transfer_unknownDestination_changesNothing() {
-        when(accountRepository.findById(99L)).thenReturn(Optional.empty());
+        when(accountRepository.findByIdForUpdate(99L)).thenReturn(Optional.empty());
 
         assertThrows(AccountNotFoundException.class,
                 () -> service.transfer(request(1L, 99L, "10.00"), null, OWNER));
 
         assertEquals(new BigDecimal("100.00"), from.getBalance());
         verify(transactionRepository, never()).save(any(Transaction.class));
+    }
+
+    @Test
+    void transfer_locksLowerIdFirst_evenWhenSourceHasHigherId() {
+        service.transfer(request(2L, 1L, "10.00"), null, "other@test.com");
+
+        InOrder order = inOrder(accountRepository);
+        order.verify(accountRepository).findByIdForUpdate(1L);
+        order.verify(accountRepository).findByIdForUpdate(2L);
     }
 }

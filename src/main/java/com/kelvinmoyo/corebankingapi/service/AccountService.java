@@ -118,8 +118,8 @@ public class AccountService {
         return storeIdempotency(scopedKey, response);
     }
 
-    // D1: deliberately NO locking. Read-modify-write on both balances is a lost-update
-    // race under concurrency. D2 proves it with a failing test; D3 fixes it.
+    // D3: both account rows are locked (SELECT ... FOR UPDATE), lower ID first, so the
+    // read-modify-write on balances is serialised and opposite transfers cannot deadlock.
     @Transactional
     public TransactionResponse transfer(TransferRequest request, String idempotencyKey, String callerEmail) {
         String scopedKey = scopeKey(callerEmail, idempotencyKey);
@@ -130,9 +130,17 @@ public class AccountService {
             throw new InvalidTransferException("Cannot transfer to the same account");
         }
 
-        Account from = findOwnedAccount(request.getFromAccountId(), callerEmail);
-        Account to = accountRepository.findById(request.getToAccountId())
-                .orElseThrow(() -> new AccountNotFoundException(request.getToAccountId()));
+        Long fromId = request.getFromAccountId();
+        Long toId = request.getToAccountId();
+        Long firstId = Math.min(fromId, toId);
+        Long secondId = Math.max(fromId, toId);
+        Account first = lockAccount(firstId);
+        Account second = lockAccount(secondId);
+        Account from = fromId.equals(firstId) ? first : second;
+        Account to = fromId.equals(firstId) ? second : first;
+        if (!from.getCustomer().getEmail().equals(callerEmail)) {
+            throw new AccountNotFoundException(fromId);
+        }
 
         BigDecimal amount = request.getAmount();
         if (from.getBalance().compareTo(amount) < 0) {
@@ -152,6 +160,12 @@ public class AccountService {
                 new Transaction(to, TransactionType.TRANSFER_IN, amount, toNewBalance));
 
         return storeIdempotency(scopedKey, transactionMapper.toResponse(debit));
+    }
+
+    // Takes a row lock held until the surrounding transaction commits or rolls back.
+    private Account lockAccount(Long accountId) {
+        return accountRepository.findByIdForUpdate(accountId)
+                .orElseThrow(() -> new AccountNotFoundException(accountId));
     }
 
     // Ownership check: a non-owner gets the same "not found" as a missing account,
