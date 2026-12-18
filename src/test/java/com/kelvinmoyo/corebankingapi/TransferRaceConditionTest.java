@@ -13,7 +13,6 @@ import com.kelvinmoyo.corebankingapi.repository.TransactionRepository;
 import com.kelvinmoyo.corebankingapi.service.AccountService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
@@ -32,9 +31,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.fail;
 
 // Deliberately NOT @Transactional: threads need committed data and their own transactions.
-// Gated so main stays green; run with: ./mvnw test -Drace=true -Dtest=TransferRaceConditionTest
+// Runs on every build now that transfers are row-locked (it was gated while the bug existed).
 @SpringBootTest
-@EnabledIfSystemProperty(named = "race", matches = "true")
 class TransferRaceConditionTest {
 
     private static final int ROUNDS = 25;
