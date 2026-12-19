@@ -82,7 +82,7 @@ public class AccountService {
         TransactionResponse cached = checkIdempotency(scopedKey);
         if (cached != null) return cached;
 
-        Account account = findOwnedAccount(request.getAccountId(), callerEmail);
+        Account account = lockOwnedAccount(request.getAccountId(), callerEmail);
 
         BigDecimal newBalance = account.getBalance().add(request.getAmount());
         account.setBalance(newBalance);
@@ -101,7 +101,7 @@ public class AccountService {
         TransactionResponse cached = checkIdempotency(scopedKey);
         if (cached != null) return cached;
 
-        Account account = findOwnedAccount(request.getAccountId(), callerEmail);
+        Account account = lockOwnedAccount(request.getAccountId(), callerEmail);
 
         if (account.getBalance().compareTo(request.getAmount()) < 0) {
             throw new InsufficientFundsException(request.getAccountId(), request.getAmount(), account.getBalance());
@@ -168,10 +168,11 @@ public class AccountService {
                 .orElseThrow(() -> new AccountNotFoundException(accountId));
     }
 
+    // Locks the row FIRST (a plain read would cache stale state), then checks ownership.
     // Ownership check: a non-owner gets the same "not found" as a missing account,
     // so the API never confirms that someone else's account ID exists.
-    private Account findOwnedAccount(Long accountId, String callerEmail) {
-        Account account = accountRepository.findById(accountId)
+    private Account lockOwnedAccount(Long accountId, String callerEmail) {
+        Account account = accountRepository.findByIdForUpdate(accountId)
                 .orElseThrow(() -> new AccountNotFoundException(accountId));
         if (!account.getCustomer().getEmail().equals(callerEmail)) {
             throw new AccountNotFoundException(accountId);
