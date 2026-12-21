@@ -17,6 +17,7 @@ import com.kelvinmoyo.corebankingapi.repository.CustomerRepository;
 import com.kelvinmoyo.corebankingapi.repository.IdempotencyKeyRepository;
 import com.kelvinmoyo.corebankingapi.repository.TransactionRepository;
 import com.kelvinmoyo.corebankingapi.service.AccountService;
+import com.kelvinmoyo.corebankingapi.service.LedgerService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -53,6 +54,7 @@ class TransferServiceTest {
     @Mock AccountMapper accountMapper;
     @Mock TransactionMapper transactionMapper;
     @Mock IdempotencyKeyRepository idempotencyKeyRepository;
+    @Mock LedgerService ledgerService;
 
     AccountService service;
     Account from;
@@ -61,7 +63,7 @@ class TransferServiceTest {
     @BeforeEach
     void setUp() {
         service = new AccountService(accountRepository, customerRepository, transactionRepository,
-                accountMapper, transactionMapper, idempotencyKeyRepository);
+                accountMapper, transactionMapper, idempotencyKeyRepository, ledgerService);
 
         Customer owner = mock(Customer.class);
         when(owner.getEmail()).thenReturn(OWNER);
@@ -152,5 +154,20 @@ class TransferServiceTest {
         InOrder order = inOrder(accountRepository);
         order.verify(accountRepository).findByIdForUpdate(1L);
         order.verify(accountRepository).findByIdForUpdate(2L);
+    }
+
+    @Test
+    void transfer_postsOneJournalEntry() {
+        service.transfer(request(1L, 2L, "30.00"), null, OWNER);
+
+        verify(ledgerService).postTransfer(from, to, new BigDecimal("30.00"));
+    }
+
+    @Test
+    void transfer_insufficientFunds_postsNothingToLedger() {
+        assertThrows(InsufficientFundsException.class,
+                () -> service.transfer(request(1L, 2L, "100.01"), null, OWNER));
+
+        verify(ledgerService, never()).postTransfer(any(), any(), any());
     }
 }
