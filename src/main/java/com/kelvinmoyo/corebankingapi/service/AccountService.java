@@ -40,6 +40,7 @@ public class AccountService {
     private final AccountMapper accountMapper;
     private final TransactionMapper transactionMapper;
     private final IdempotencyKeyRepository idempotencyKeyRepository;
+    private final LedgerService ledgerService;
     private final ObjectMapper objectMapper = new ObjectMapper()
             .registerModule(new JavaTimeModule())
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
@@ -49,13 +50,15 @@ public class AccountService {
                           TransactionRepository transactionRepository,
                           AccountMapper accountMapper,
                           TransactionMapper transactionMapper,
-                          IdempotencyKeyRepository idempotencyKeyRepository) {
+                          IdempotencyKeyRepository idempotencyKeyRepository,
+                          LedgerService ledgerService) {
         this.accountRepository = accountRepository;
         this.customerRepository = customerRepository;
         this.transactionRepository = transactionRepository;
         this.accountMapper = accountMapper;
         this.transactionMapper = transactionMapper;
         this.idempotencyKeyRepository = idempotencyKeyRepository;
+        this.ledgerService = ledgerService;
     }
 
     public AccountResponse createAccount(AccountCreationRequest request, String callerEmail) {
@@ -89,6 +92,7 @@ public class AccountService {
         accountRepository.save(account);
 
         Transaction transaction = new Transaction(account, TransactionType.DEPOSIT, request.getAmount(), newBalance);
+        ledgerService.postDeposit(account, request.getAmount());
         Transaction saved = transactionRepository.save(transaction);
 
         TransactionResponse response = transactionMapper.toResponse(saved);
@@ -112,6 +116,7 @@ public class AccountService {
         accountRepository.save(account);
 
         Transaction transaction = new Transaction(account, TransactionType.WITHDRAWAL, request.getAmount(), newBalance);
+        ledgerService.postWithdrawal(account, request.getAmount());
         Transaction saved = transactionRepository.save(transaction);
 
         TransactionResponse response = transactionMapper.toResponse(saved);
@@ -159,6 +164,7 @@ public class AccountService {
         transactionRepository.save(
                 new Transaction(to, TransactionType.TRANSFER_IN, amount, toNewBalance));
 
+        ledgerService.postTransfer(from, to, amount);
         return storeIdempotency(scopedKey, transactionMapper.toResponse(debit));
     }
 

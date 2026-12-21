@@ -9,6 +9,8 @@ import com.kelvinmoyo.corebankingapi.entity.TransactionType;
 import com.kelvinmoyo.corebankingapi.exception.InsufficientFundsException;
 import com.kelvinmoyo.corebankingapi.repository.AccountRepository;
 import com.kelvinmoyo.corebankingapi.repository.CustomerRepository;
+import com.kelvinmoyo.corebankingapi.repository.JournalEntryRepository;
+import com.kelvinmoyo.corebankingapi.repository.LedgerLineRepository;
 import com.kelvinmoyo.corebankingapi.repository.TransactionRepository;
 import com.kelvinmoyo.corebankingapi.service.AccountService;
 import org.junit.jupiter.api.AfterEach;
@@ -44,12 +46,19 @@ class TransferRaceConditionTest {
     @Autowired AccountRepository accountRepository;
     @Autowired CustomerRepository customerRepository;
     @Autowired TransactionRepository transactionRepository;
+    @Autowired LedgerLineRepository ledgerLineRepository;
+    @Autowired JournalEntryRepository journalEntryRepository;
 
     private final List<Long> accountIds = new ArrayList<>();
     private final List<Long> customerIds = new ArrayList<>();
 
     @AfterEach
     void cleanUp() {
+        List<Long> entryIds = ledgerLineRepository.journalIdsTouching(accountIds);
+        if (!entryIds.isEmpty()) {
+            ledgerLineRepository.deleteByJournalIds(entryIds);
+            journalEntryRepository.deleteByIds(entryIds);
+        }
         for (Long id : accountIds) {
             transactionRepository.deleteAll(transactionRepository.findByAccountId(id));
         }
