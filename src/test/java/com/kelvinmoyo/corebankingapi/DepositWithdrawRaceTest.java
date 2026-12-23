@@ -41,6 +41,7 @@ class DepositWithdrawRaceTest {
     @Autowired TransactionRepository transactionRepository;
     @Autowired LedgerLineRepository ledgerLineRepository;
     @Autowired JournalEntryRepository journalEntryRepository;
+    @Autowired LedgerTestCleaner ledgerTestCleaner;
 
     private final List<Long> accountIds = new ArrayList<>();
     private final List<Long> customerIds = new ArrayList<>();
@@ -49,11 +50,7 @@ class DepositWithdrawRaceTest {
 
     @AfterEach
     void cleanUp() {
-        List<Long> entryIds = ledgerLineRepository.journalIdsTouching(accountIds);
-        if (!entryIds.isEmpty()) {
-            ledgerLineRepository.deleteByJournalIds(entryIds);
-            journalEntryRepository.deleteByIds(entryIds);
-        }
+        ledgerTestCleaner.deleteJournalsTouching(accountIds);
         for (Long id : accountIds) {
             transactionRepository.deleteAll(transactionRepository.findByAccountId(id));
         }
