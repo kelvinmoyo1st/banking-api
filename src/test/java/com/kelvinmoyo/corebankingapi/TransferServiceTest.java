@@ -17,6 +17,7 @@ import com.kelvinmoyo.corebankingapi.repository.CustomerRepository;
 import com.kelvinmoyo.corebankingapi.repository.IdempotencyKeyRepository;
 import com.kelvinmoyo.corebankingapi.repository.TransactionRepository;
 import com.kelvinmoyo.corebankingapi.service.AccountService;
+import com.kelvinmoyo.corebankingapi.service.AuditService;
 import com.kelvinmoyo.corebankingapi.service.LedgerService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -55,6 +56,7 @@ class TransferServiceTest {
     @Mock TransactionMapper transactionMapper;
     @Mock IdempotencyKeyRepository idempotencyKeyRepository;
     @Mock LedgerService ledgerService;
+    @Mock AuditService auditService;
 
     AccountService service;
     Account from;
@@ -63,7 +65,7 @@ class TransferServiceTest {
     @BeforeEach
     void setUp() {
         service = new AccountService(accountRepository, customerRepository, transactionRepository,
-                accountMapper, transactionMapper, idempotencyKeyRepository, ledgerService);
+                accountMapper, transactionMapper, idempotencyKeyRepository, ledgerService, auditService);
 
         Customer owner = mock(Customer.class);
         when(owner.getEmail()).thenReturn(OWNER);

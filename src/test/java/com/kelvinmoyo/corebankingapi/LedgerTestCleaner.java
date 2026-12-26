@@ -3,6 +3,7 @@ package com.kelvinmoyo.corebankingapi;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Collection;
@@ -20,6 +21,8 @@ class LedgerTestCleaner {
     LedgerTestCleaner(JdbcTemplate jdbc, PlatformTransactionManager tm) {
         this.jdbc = jdbc;
         this.tx = new TransactionTemplate(tm);
+        // Always its own transaction, even when a @Transactional test is running.
+        this.tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     void deleteJournalsTouching(Collection<Long> accountIds) {
@@ -33,6 +36,14 @@ class LedgerTestCleaner {
             String eids = entryIds.stream().map(String::valueOf).collect(Collectors.joining(","));
             jdbc.update("delete from ledger_lines where journal_entry_id in (" + eids + ")");
             jdbc.update("delete from journal_entries where id in (" + eids + ")");
+        });
+    }
+
+    // Test-only: audit rows written for @test.com actors (committed by REQUIRES_NEW).
+    void purgeAuditEventsForTestActors() {
+        tx.executeWithoutResult(status -> {
+            jdbc.queryForObject("select set_config('banking.maintenance', 'on', true)", String.class);
+            jdbc.update("delete from audit_events where actor like '%@test.com'");
         });
     }
 }

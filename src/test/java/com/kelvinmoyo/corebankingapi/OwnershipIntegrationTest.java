@@ -8,6 +8,7 @@ import com.kelvinmoyo.corebankingapi.entity.Customer;
 import com.kelvinmoyo.corebankingapi.repository.AccountRepository;
 import com.kelvinmoyo.corebankingapi.repository.CustomerRepository;
 import com.kelvinmoyo.corebankingapi.security.JwtService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -38,6 +39,13 @@ class OwnershipIntegrationTest {
     @Autowired private JwtService jwtService;
 
     private final ObjectMapper mapper = new ObjectMapper();
+
+    @Autowired private LedgerTestCleaner ledgerTestCleaner;
+
+    @AfterEach
+    void purgeCommittedAuditRows() {
+        ledgerTestCleaner.purgeAuditEventsForTestActors();
+    }
 
     private Customer alice;
     private Customer bob;
