@@ -14,6 +14,7 @@ import com.kelvinmoyo.corebankingapi.entity.Account;
 import com.kelvinmoyo.corebankingapi.entity.Customer;
 import com.kelvinmoyo.corebankingapi.entity.IdempotencyKey;
 import com.kelvinmoyo.corebankingapi.entity.Transaction;
+import com.kelvinmoyo.corebankingapi.entity.AuditAction;
 import com.kelvinmoyo.corebankingapi.entity.TransactionType;
 import com.kelvinmoyo.corebankingapi.exception.AccountNotFoundException;
 import com.kelvinmoyo.corebankingapi.exception.CustomerNotFoundException;
@@ -41,6 +42,7 @@ public class AccountService {
     private final TransactionMapper transactionMapper;
     private final IdempotencyKeyRepository idempotencyKeyRepository;
     private final LedgerService ledgerService;
+    private final AuditService auditService;
     private final ObjectMapper objectMapper = new ObjectMapper()
             .registerModule(new JavaTimeModule())
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
@@ -51,7 +53,8 @@ public class AccountService {
                           AccountMapper accountMapper,
                           TransactionMapper transactionMapper,
                           IdempotencyKeyRepository idempotencyKeyRepository,
-                          LedgerService ledgerService) {
+                          LedgerService ledgerService,
+                          AuditService auditService) {
         this.accountRepository = accountRepository;
         this.customerRepository = customerRepository;
         this.transactionRepository = transactionRepository;
@@ -59,6 +62,7 @@ public class AccountService {
         this.transactionMapper = transactionMapper;
         this.idempotencyKeyRepository = idempotencyKeyRepository;
         this.ledgerService = ledgerService;
+        this.auditService = auditService;
     }
 
     public AccountResponse createAccount(AccountCreationRequest request, String callerEmail) {
@@ -93,6 +97,7 @@ public class AccountService {
 
         Transaction transaction = new Transaction(account, TransactionType.DEPOSIT, request.getAmount(), newBalance);
         ledgerService.postDeposit(account, request.getAmount());
+        auditService.recordSuccess(callerEmail, AuditAction.DEPOSIT, "ACCOUNT", account.getId(), "amount=" + request.getAmount());
         Transaction saved = transactionRepository.save(transaction);
 
         TransactionResponse response = transactionMapper.toResponse(saved);
@@ -117,6 +122,7 @@ public class AccountService {
 
         Transaction transaction = new Transaction(account, TransactionType.WITHDRAWAL, request.getAmount(), newBalance);
         ledgerService.postWithdrawal(account, request.getAmount());
+        auditService.recordSuccess(callerEmail, AuditAction.WITHDRAWAL, "ACCOUNT", account.getId(), "amount=" + request.getAmount());
         Transaction saved = transactionRepository.save(transaction);
 
         TransactionResponse response = transactionMapper.toResponse(saved);
@@ -165,6 +171,7 @@ public class AccountService {
                 new Transaction(to, TransactionType.TRANSFER_IN, amount, toNewBalance));
 
         ledgerService.postTransfer(from, to, amount);
+        auditService.recordSuccess(callerEmail, AuditAction.TRANSFER, "ACCOUNT", from.getId(), "to=" + to.getId() + " amount=" + amount);
         return storeIdempotency(scopedKey, transactionMapper.toResponse(debit));
     }
 

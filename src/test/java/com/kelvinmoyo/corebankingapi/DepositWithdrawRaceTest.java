@@ -51,6 +51,7 @@ class DepositWithdrawRaceTest {
     @AfterEach
     void cleanUp() {
         ledgerTestCleaner.deleteJournalsTouching(accountIds);
+        ledgerTestCleaner.purgeAuditEventsForTestActors();
         for (Long id : accountIds) {
             transactionRepository.deleteAll(transactionRepository.findByAccountId(id));
         }
