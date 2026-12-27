@@ -5,5 +5,6 @@ public enum AuditAction {
     REGISTRATION,
     DEPOSIT,
     WITHDRAWAL,
-    TRANSFER
+    TRANSFER,
+    ACCOUNT_STATUS_CHANGE
 }

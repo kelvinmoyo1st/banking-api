@@ -12,11 +12,13 @@ import com.kelvinmoyo.corebankingapi.entity.TransactionType;
 import com.kelvinmoyo.corebankingapi.exception.AccountNotFoundException;
 import com.kelvinmoyo.corebankingapi.exception.InsufficientFundsException;
 import com.kelvinmoyo.corebankingapi.exception.InvalidTransferException;
+import com.kelvinmoyo.corebankingapi.exception.OperationNotAllowedException;
 import com.kelvinmoyo.corebankingapi.repository.AccountRepository;
 import com.kelvinmoyo.corebankingapi.repository.CustomerRepository;
 import com.kelvinmoyo.corebankingapi.repository.IdempotencyKeyRepository;
 import com.kelvinmoyo.corebankingapi.repository.TransactionRepository;
 import com.kelvinmoyo.corebankingapi.service.AccountService;
+import com.kelvinmoyo.corebankingapi.service.AccountPolicy;
 import com.kelvinmoyo.corebankingapi.service.AuditService;
 import com.kelvinmoyo.corebankingapi.service.LedgerService;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,6 +38,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -57,6 +60,7 @@ class TransferServiceTest {
     @Mock IdempotencyKeyRepository idempotencyKeyRepository;
     @Mock LedgerService ledgerService;
     @Mock AuditService auditService;
+    @Mock AccountPolicy accountPolicy;
 
     AccountService service;
     Account from;
@@ -65,7 +69,7 @@ class TransferServiceTest {
     @BeforeEach
     void setUp() {
         service = new AccountService(accountRepository, customerRepository, transactionRepository,
-                accountMapper, transactionMapper, idempotencyKeyRepository, ledgerService, auditService);
+                accountMapper, transactionMapper, idempotencyKeyRepository, ledgerService, auditService, accountPolicy);
 
         Customer owner = mock(Customer.class);
         when(owner.getEmail()).thenReturn(OWNER);
@@ -80,6 +84,7 @@ class TransferServiceTest {
         when(accountRepository.save(any(Account.class))).thenAnswer(i -> i.getArgument(0));
         when(transactionRepository.save(any(Transaction.class))).thenAnswer(i -> i.getArgument(0));
         when(transactionMapper.toResponse(any(Transaction.class))).thenReturn(new TransactionResponse());
+        when(accountPolicy.acceptsCredits(any(Account.class))).thenReturn(true);
     }
 
     private Account account(long id, Customer customer, String balance) {
@@ -171,5 +176,29 @@ class TransferServiceTest {
                 () -> service.transfer(request(1L, 2L, "100.01"), null, OWNER));
 
         verify(ledgerService, never()).postTransfer(any(), any(), any());
+    }
+
+    @Test
+    void transfer_toClosedAccount_looksLikeNotFound() {
+        when(accountPolicy.acceptsCredits(to)).thenReturn(false);
+
+        assertThrows(AccountNotFoundException.class,
+                () -> service.transfer(request(1L, 2L, "10.00"), null, OWNER));
+
+        assertEquals(new BigDecimal("100.00"), from.getBalance());
+        verify(transactionRepository, never()).save(any(Transaction.class));
+    }
+
+    @Test
+    void transfer_policyRejection_changesNothing() {
+        doThrow(new OperationNotAllowedException("Account is frozen"))
+                .when(accountPolicy).checkCanDebit(any(Account.class), any(BigDecimal.class));
+
+        assertThrows(OperationNotAllowedException.class,
+                () -> service.transfer(request(1L, 2L, "10.00"), null, OWNER));
+
+        assertEquals(new BigDecimal("100.00"), from.getBalance());
+        assertEquals(new BigDecimal("50.00"), to.getBalance());
+        verify(transactionRepository, never()).save(any(Transaction.class));
     }
 }
