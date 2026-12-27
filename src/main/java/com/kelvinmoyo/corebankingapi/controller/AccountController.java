@@ -2,6 +2,7 @@ package com.kelvinmoyo.corebankingapi.controller;
 
 import com.kelvinmoyo.corebankingapi.dto.AccountCreationRequest;
 import com.kelvinmoyo.corebankingapi.dto.AccountResponse;
+import com.kelvinmoyo.corebankingapi.dto.AccountStatusRequest;
 import com.kelvinmoyo.corebankingapi.dto.TransactionRequest;
 import com.kelvinmoyo.corebankingapi.dto.TransactionResponse;
 import com.kelvinmoyo.corebankingapi.dto.TransferRequest;
@@ -15,6 +16,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -69,6 +72,15 @@ public class AccountController {
             Authentication authentication) {
         TransactionResponse response = accountService.withdraw(request, idempotencyKey, authentication.getName());
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    @Operation(summary = "Change account status (admin only)", description = "Sets an account to ACTIVE, FROZEN or CLOSED. FROZEN blocks debits but accepts credits; CLOSED blocks everything, requires a zero balance and is permanent.")
+    @PreAuthorize("hasRole('ADMIN')")
+    @PatchMapping("/admin/{accountId}/status")
+    public ResponseEntity<AccountResponse> changeStatus(@PathVariable Long accountId,
+                                                        @Valid @RequestBody AccountStatusRequest request,
+                                                        Authentication authentication) {
+        return ResponseEntity.ok(accountService.changeStatus(accountId, request.getStatus(), authentication.getName()));
     }
 
     @Operation(summary = "Transfer funds", description = "Moves funds from one of the caller's accounts to another account in a single atomic database transaction. Returns the debit-side transaction. Pass an Idempotency-Key header to safely retry.")

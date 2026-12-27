@@ -14,12 +14,14 @@ import com.kelvinmoyo.corebankingapi.entity.Account;
 import com.kelvinmoyo.corebankingapi.entity.Customer;
 import com.kelvinmoyo.corebankingapi.entity.IdempotencyKey;
 import com.kelvinmoyo.corebankingapi.entity.Transaction;
+import com.kelvinmoyo.corebankingapi.entity.AccountStatus;
 import com.kelvinmoyo.corebankingapi.entity.AuditAction;
 import com.kelvinmoyo.corebankingapi.entity.TransactionType;
 import com.kelvinmoyo.corebankingapi.exception.AccountNotFoundException;
 import com.kelvinmoyo.corebankingapi.exception.CustomerNotFoundException;
 import com.kelvinmoyo.corebankingapi.exception.InsufficientFundsException;
 import com.kelvinmoyo.corebankingapi.exception.InvalidTransferException;
+import com.kelvinmoyo.corebankingapi.exception.OperationNotAllowedException;
 import com.kelvinmoyo.corebankingapi.repository.AccountRepository;
 import com.kelvinmoyo.corebankingapi.repository.CustomerRepository;
 import com.kelvinmoyo.corebankingapi.repository.IdempotencyKeyRepository;
@@ -43,6 +45,7 @@ public class AccountService {
     private final IdempotencyKeyRepository idempotencyKeyRepository;
     private final LedgerService ledgerService;
     private final AuditService auditService;
+    private final AccountPolicy accountPolicy;
     private final ObjectMapper objectMapper = new ObjectMapper()
             .registerModule(new JavaTimeModule())
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
@@ -54,7 +57,8 @@ public class AccountService {
                           TransactionMapper transactionMapper,
                           IdempotencyKeyRepository idempotencyKeyRepository,
                           LedgerService ledgerService,
-                          AuditService auditService) {
+                          AuditService auditService,
+                          AccountPolicy accountPolicy) {
         this.accountRepository = accountRepository;
         this.customerRepository = customerRepository;
         this.transactionRepository = transactionRepository;
@@ -63,6 +67,7 @@ public class AccountService {
         this.idempotencyKeyRepository = idempotencyKeyRepository;
         this.ledgerService = ledgerService;
         this.auditService = auditService;
+        this.accountPolicy = accountPolicy;
     }
 
     public AccountResponse createAccount(AccountCreationRequest request, String callerEmail) {
@@ -90,6 +95,7 @@ public class AccountService {
         if (cached != null) return cached;
 
         Account account = lockOwnedAccount(request.getAccountId(), callerEmail);
+        accountPolicy.checkCanCredit(account);
 
         BigDecimal newBalance = account.getBalance().add(request.getAmount());
         account.setBalance(newBalance);
@@ -111,6 +117,7 @@ public class AccountService {
         if (cached != null) return cached;
 
         Account account = lockOwnedAccount(request.getAccountId(), callerEmail);
+        accountPolicy.checkCanDebit(account, request.getAmount());
 
         if (account.getBalance().compareTo(request.getAmount()) < 0) {
             throw new InsufficientFundsException(request.getAccountId(), request.getAmount(), account.getBalance());
@@ -154,6 +161,10 @@ public class AccountService {
         }
 
         BigDecimal amount = request.getAmount();
+        if (!accountPolicy.acceptsCredits(to)) {
+            throw new AccountNotFoundException(toId);
+        }
+        accountPolicy.checkCanDebit(from, amount);
         if (from.getBalance().compareTo(amount) < 0) {
             throw new InsufficientFundsException(from.getId(), amount, from.getBalance());
         }
@@ -173,6 +184,23 @@ public class AccountService {
         ledgerService.postTransfer(from, to, amount);
         auditService.recordSuccess(callerEmail, AuditAction.TRANSFER, "ACCOUNT", from.getId(), "to=" + to.getId() + " amount=" + amount);
         return storeIdempotency(scopedKey, transactionMapper.toResponse(debit));
+    }
+
+    @Transactional
+    public AccountResponse changeStatus(Long accountId, AccountStatus newStatus, String adminEmail) {
+        Account account = lockAccount(accountId);
+        AccountStatus old = account.getStatus();
+        if (old == AccountStatus.CLOSED) {
+            throw new OperationNotAllowedException("Closed accounts cannot be changed");
+        }
+        if (newStatus == AccountStatus.CLOSED && account.getBalance().signum() != 0) {
+            throw new OperationNotAllowedException("Balance must be zero to close an account");
+        }
+        account.setStatus(newStatus);
+        accountRepository.save(account);
+        auditService.recordSuccess(adminEmail, AuditAction.ACCOUNT_STATUS_CHANGE, "ACCOUNT", account.getId(),
+                "from=" + old + " to=" + newStatus);
+        return accountMapper.toResponse(account);
     }
 
     // Takes a row lock held until the surrounding transaction commits or rolls back.

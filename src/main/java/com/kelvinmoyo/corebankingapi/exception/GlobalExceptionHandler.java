@@ -56,6 +56,12 @@ public class GlobalExceptionHandler {
         return buildResponse(HttpStatus.BAD_REQUEST, ex.getMessage());
     }
 
+    @ExceptionHandler(OperationNotAllowedException.class)
+    public ResponseEntity<Map<String, Object>> handleOperationNotAllowed(OperationNotAllowedException ex, HttpServletRequest request) {
+        auditRejectedMoneyOperation(request, ex);
+        return buildResponse(HttpStatus.valueOf(422), ex.getMessage());
+    }
+
     // Runs AFTER the action's transaction has rolled back, so the failure row is written in
     // its own transaction and survives. Login failures are audited in AuthService instead.
     private void auditRejectedMoneyOperation(HttpServletRequest request, Exception ex) {

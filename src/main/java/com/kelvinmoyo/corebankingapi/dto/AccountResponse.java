@@ -1,5 +1,6 @@
 package com.kelvinmoyo.corebankingapi.dto;
 
+import com.kelvinmoyo.corebankingapi.entity.AccountStatus;
 import com.kelvinmoyo.corebankingapi.entity.AccountType;
 
 import java.math.BigDecimal;
@@ -11,6 +12,7 @@ public class AccountResponse {
     private String accountNumber;
     private Long customerId;
     private AccountType accountType;
+    private AccountStatus status;
     private BigDecimal balance;
     private Instant createdAt;
 
@@ -55,6 +57,14 @@ public class AccountResponse {
 
     public void setBalance(BigDecimal balance) {
         this.balance = balance;
+    }
+
+    public AccountStatus getStatus() {
+        return status;
+    }
+
+    public void setStatus(AccountStatus status) {
+        this.status = status;
     }
 
     public Instant getCreatedAt() {
